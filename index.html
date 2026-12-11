@@ -135,7 +135,7 @@ svg text{font-family:"Inter Tight","Zen Kaku Gothic New",sans-serif;font-size:12
   </div>
   <h3 class="lvh">葉齢ごとの到達日</h3>
   <div class="lv" id="lv"></div>
-  <p class="hint" style="margin:6px 0 16px">クリンチャーなど選択性除草剤の散布適期の目安に。使える葉齢は製品・使用量で違うので、必ずラベルで確かめてください。</p>
+  <p class="hint" style="margin:6px 0 16px">選択性除草剤の散布適期の目安に。使える葉齢は製品・使用量で違うので、必ずラベルで確かめてください。</p>
   <p class="hint" id="rInfoTop" style="margin:-10px 0 16px"></p>
   <p class="hint" id="fitInfo" style="margin-top:14px"></p>
   <p class="hint">標準では農研機構の推定式（近畿・中国・四国の田んぼの調査から作成）で計算します。ほかの地域では、ページ下の「任意の入力」でノビエの葉の枚数を入れると、田んぼに合った式に切り替わります。</p>
@@ -360,10 +360,10 @@ function runN(){
   const rv=S.rN.filter(o=>o.d&&o.l!=='').length;
   $('rInfoTop').textContent=rk?`イネの葉齢は、この田んぼの実測${rk.n}回から計算しています`:'イネの葉齢を出すには、下の「任意の入力」でイネの葉の枚数を入れてください';
   $('rInfo').textContent=rk?`イネの葉齢：この田んぼの実測${rk.n}回から計算中`:rv?(em&&S.rN.some(o=>o.d&&pd(o.d)<=em)?'実測はイネの出芽予想日より後の日付を入れてください':'葉が増えていないため計算できません'):'';
-  const riceAt=d=>{if(!em)return'';if(d<em)return'イネ：まだ出芽前';const n=Math.round((d-em)/864e5);return rk?`イネ：約${Math.max(0,rk.k*(eR(d)-rk.E0)).toFixed(1)}葉<br><small>出芽後${n}日目</small>`:`イネ：出芽後${n}日目`};
+  const riceAt=d=>{if(!em)return'';if(d<em)return'イネ（予想）<br><small>まだ出芽前</small>';const n=Math.round((d-em)/864e5);return rk?`イネ（予想）：約${Math.max(0,rk.k*(eR(d)-rk.E0)).toFixed(1)}葉<br><small>出芽後${n}日目</small>`:`イネ（予想）<br><small>出芽後${n}日目</small>`};
   const LV=[3,4,5];
   $('lv').innerHTML=LV.map(k=>{const r=hasC?rows.find(x=>x.lf>=k):null;const before=r&&R&&R.em&&r.d<R.em;
-    return `<div><div class="k">ノビエ ${k}葉</div><b class="num">${r?mdw(r.d):'—'}</b><span>${r?`起点から${r.i}日目`:'150日以内に届きません'}</span>${r?`<span class="rice">${riceAt(r.d)}</span>`:''}</div>`}).join('');
+    return `<div><div class="k">ノビエ ${k}葉</div><b class="num">${r?mdw(r.d):'—'}</b><span>${r?`起点から${r.i}日目<br>播種から${Math.round((r.d-sowD)/864e5)}日目`:'150日以内に届きません'}</span>${r?`<span class="rice">${riceAt(r.d)}</span>`:''}</div>`}).join('');
   const org2=`起点 ${mdw(org)}${S.nDate?'':'（散布の締め切り日）'}`;
   if(hasC){$('nLab1').textContent=`ノビエ ${S.nLeaf}葉期に届く日`;
     $('nOut1').textContent=hit?mdw(hit.d):'90日以内に届きません';
