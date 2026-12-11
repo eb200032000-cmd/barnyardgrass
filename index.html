@@ -104,7 +104,7 @@ svg text{font-family:"Inter Tight","Zen Kaku Gothic New",sans-serif;font-size:12
     <label>地点<select id="loc"></select></label>
     <label>気温補正 <span class="offv num" id="offv">±0.0℃</span><input type="range" id="off" min="-3" max="3" step="0.5" value="0"><span class="hint">平年値で計算する日だけに効きます</span></label>
   </div>
-  <div class="srch"><label>地名で探す<input id="q" placeholder="例：豊橋市、小山市、真岡市" enterkeyhint="search"></label><button type="button" id="qbtn">検索</button></div>
+  <div class="srch"><label>地名で探す<input id="q" placeholder="例：浜松市、大垣市、津市" enterkeyhint="search"></label><button type="button" id="qbtn">検索</button></div>
   <div id="qres" class="qres"></div>
   <div class="wx"><span id="wxs">気象データを確認中…</span><button type="button" class="ghost" id="wxr">更新</button></div>
   <h2 style="margin-top:22px;font-size:17px">ノビエ</h2>
@@ -234,11 +234,18 @@ tr.sp td{background:color-mix(in srgb,var(--shoot) 10%,transparent)}
 
 <script>
 {
+const MT=[5.6,6.3,9.7,14.6,18.9,22.4,26.2,27.6,24.6,19.1,13.5,8.1],MN=[4.8,5.5,9.2,14.6,19.4,23.0,26.9,28.2,24.5,18.6,12.6,7.2];
+// 地点の選択肢は愛知県内のみ。月平均気温は気温を自動取得できないときの予備で、東三河は豊橋、それ以外は名古屋の概算値を使う
 const PRE={
-  toyohashi:{n:'豊橋',lat:34.769,lon:137.392,m:[5.6,6.3,9.7,14.6,18.9,22.4,26.2,27.6,24.6,19.1,13.5,8.1]},
-  nagoya:{n:'名古屋',lat:35.181,lon:136.906,m:[4.8,5.5,9.2,14.6,19.4,23.0,26.9,28.2,24.5,18.6,12.6,7.2]},
-  utsunomiya:{n:'宇都宮',lat:36.555,lon:139.883,m:[2.8,3.8,7.4,12.6,17.8,21.3,25.0,26.4,22.8,17.0,10.9,5.3]},
-  mito:{n:'水戸',lat:36.366,lon:140.471,m:[3.4,4.4,7.8,12.6,17.2,20.5,24.4,26.0,22.6,17.1,11.2,5.9]}
+  toyohashi:{n:'豊橋',lat:34.769,lon:137.392,m:MT},
+  tahara:{n:'田原',lat:34.668,lon:137.264,m:MT},
+  gamagori:{n:'蒲郡',lat:34.826,lon:137.219,m:MT},
+  shinshiro:{n:'新城',lat:34.899,lon:137.499,m:MT},
+  okazaki:{n:'岡崎',lat:34.955,lon:137.174,m:MN},
+  anjo:{n:'安城',lat:34.959,lon:137.080,m:MN},
+  toyota:{n:'豊田',lat:35.083,lon:137.156,m:MN},
+  nagoya:{n:'名古屋',lat:35.181,lon:136.906,m:MN},
+  ichinomiya:{n:'一宮',lat:35.303,lon:136.803,m:MN}
 };
 const DEF={loc:'toyohashi',sow:'2027-04-20',off:0,base:11.5,goal:50,margin:3,obs:'',custom:null,geo:null,emObs:'',nType:'herb',nDate:'',nLeaf:3,oN:[{d:'',l:''},{d:'',l:''},{d:'',l:''}],rN:[{d:'',l:''},{d:'',l:''}],jma:null};
 let S={...DEF};
@@ -300,7 +307,7 @@ function initForm(){
 }
 function initLoc(){
   $('loc').innerHTML=Object.entries(PRE).map(([k,v])=>`<option value="${k}">${v.n}</option>`).join('')+(S.geo?`<option value="geo">${esc(S.geo.n)}（検索）</option>`:'')+'<option value="custom">カスタム（月平均気温を入力）</option>';
-  if(S.loc==='geo'&&!S.geo)S.loc='toyohashi';$('loc').value=S.loc;
+  if((S.loc==='geo'&&!S.geo)||(S.loc!=='geo'&&S.loc!=='custom'&&!PRE[S.loc]))S.loc='toyohashi';$('loc').value=S.loc;
 }
 function drawObsR(){
   $('obsR').innerHTML=S.rN.map((o,i)=>`<div class="orow"><label>${i+1}回目の日付<input type="date" data-r="${i}" data-k="d" value="${esc(o.d)}"></label><label>イネの葉の枚数<input class="num" type="number" step="0.5" min="0" data-r="${i}" data-k="l" value="${esc(o.l)}" placeholder="例 2.5"></label></div>`).join('');
@@ -508,7 +515,8 @@ async function search(){
   const q=$('q').value.trim();if(!q)return;$('qres').textContent='検索中…';
   try{
     const base=q.replace(/(都|道|府|県)/,'$1 ').split(/\s+/).pop();
-    const names=[...new Set([q,base,base+'市',base+'町',base+'村'])];
+    const stem=base.replace(/(市|町|村)$/,'')||base;
+    const names=[...new Set([q,base,stem,stem+'市',stem+'町',stem+'村'])];
     const rs=await Promise.all(names.map(n=>getJSON('https://geocoding-api.open-meteo.com/v1/search?count=10&language=ja&format=json&name='+encodeURIComponent(n)).catch(()=>({}))));
     const seen=new Set(),L=[];
     rs.forEach(r=>(r.results||[]).forEach(x=>{if(x.country_code!=='JP'||seen.has(x.id))return;seen.add(x.id);L.push(x)}));
@@ -526,7 +534,7 @@ both($('emObs'),e=>{const v=e.target.value||'';if(v===S.emObs||(v&&!okDate(v)))r
 $('emApply').addEventListener('click',e=>{const v=parseFloat(e.currentTarget.dataset.v);if(isFinite(v)&&v>0){S.goal=v;$('goal').value=v;run()}});
 
 const JMA='https://www.data.jma.go.jp/stats/etrn/';
-const PREC={toyohashi:'51',nagoya:'51',utsunomiya:'41',mito:'40'};
+const PREC=Object.fromEntries(Object.keys(PRE).map(k=>[k,'51']));
 let PREFS=null;
 async function getText(u){const r=await fetch(u);if(!r.ok)throw new Error(r.status);return r.text()}
 async function jmaPrefs(){
