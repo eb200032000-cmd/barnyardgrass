@@ -294,9 +294,10 @@ function runN(){
     std+(nv===1?'。あと1回数えると、田んぼに合わせた式に切り替わります':pts.length>=2?'。葉が増えていないか積算気温の差が小さいため、実測での補正はできません。日をあけて数えてください':nv>pts.length?'。実測は起点日より後の日付を入れてください':'');
   const hasC=isFinite(a)&&isFinite(b)&&a>0;
   let E=0,rows=[],hit=null;
-  for(let i=1;i<=90;i++){const d=add(org,i),x=temp(d);E+=Math.max(0,x.t-7);const lf=hasC?a*E+b:null;rows.push({d,i,E,lf});
+  const emD=R&&R.em&&R.em>org?R.em:null;
+  for(let i=1;i<=150;i++){const d=add(org,i),x=temp(d);E+=Math.max(0,x.t-7);const lf=hasC?a*E+b:null;rows.push({d,i,E,lf});
     if(hasC&&!hit&&lf>=S.nLeaf)hit=rows[rows.length-1];
-    if(hit&&i>=hit.i+5)break;if(!hasC&&i>=45)break}
+    const pastEm=!emD||d>=emD;if(hit&&i>=hit.i+5&&pastEm)break;if(!hasC&&i>=45&&pastEm)break}
   N={org,rows,hasC,hit,b};
   const org2=`起点 ${mdw(org)}${S.nDate?'':'（散布目安の最終日）'}`;
   if(hasC){$('nLab1').textContent=`ノビエ ${S.nLeaf}葉期に届く日`;
@@ -304,7 +305,7 @@ function runN(){
     $('nSub1').textContent=hit?`${org2} から ${hit.i}日目。この日までに選択性除草剤を散布`:org2;}
   else{$('nLab1').textContent='7℃控除の有効積算温度';$('nOut1').textContent='係数が未入力';$('nSub1').textContent=org2+'。係数 a・b を入れると葉齢と期限日が出ます';}
   const er=R&&R.em?rows.find(r=>+r.d===+R.em):null;
-  if(er){$('nOut2').textContent=hasC?`${Math.max(0,er.lf).toFixed(1)}葉`:`${er.E.toFixed(0)}`;$('nSub2').textContent=`${mdw(R.em)}（起点から${er.i}日目）`+(hasC?'':'：7℃控除の積算値');}
+  if(er){$('nOut2').textContent=hasC?`${Math.max(0,er.lf).toFixed(1)}葉`:`${er.E.toFixed(0)}`;$('nSub2').textContent=`${mdw(R.em)}（起点から${er.i}日目）`+(hasC?(er.lf>=S.nLeaf?'。イネが出る前に限界葉齢を超えます':''):'：7℃控除の積算値');}
   else{$('nOut2').textContent='—';$('nSub2').textContent=R&&R.em&&R.em<=org?'起点日がイネの出芽より後です':'';}
   $('c3cap').textContent=hasC?'緑の線がノビエの推定最大葉齢、点線が限界葉齢、茶色の縦線がイネの出芽予想日です。':'係数を入れると、縦軸が葉齢に変わります。茶色の縦線はイネの出芽予想日です。';
   d3();
