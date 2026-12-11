@@ -143,7 +143,6 @@ svg text{font-family:"Inter Tight","Zen Kaku Gothic New",sans-serif;font-size:12
 </div></section>
 <section class="band"><div class="wrap charts">
   <div><h2>積算気温のたまり方</h2><div class="fig"><svg id="c1"></svg></div><p class="cap">緑の縦線が散布の締め切り日、帯はその前の数日です。線が目標に届いた日が出芽予想日です。</p></div>
-  <div><h2>播種日と出芽予想日の関係</h2><div class="fig"><svg id="c2"></svg></div><p class="cap">平年気温で計算。線が横ばいの区間は、早くまいても芽が出る日が変わらない時期です。</p></div>
   <div><h2>ノビエの葉齢の進み方</h2>
   <div class="fig"><svg id="c3"></svg></div>
   <p class="cap" id="c3cap">緑の線がノビエの推定最大葉齢、点線が限界葉齢、茶色の縦線がイネの出芽予想日です。</p>
@@ -157,13 +156,20 @@ th:first-child,td:first-child{text-align:left}
 th{color:var(--mut);font-weight:500}
 tr.hit td{background:color-mix(in srgb,var(--shoot) 25%,transparent);font-weight:700}
 tr.sp td{background:color-mix(in srgb,var(--shoot) 10%,transparent)}
+.tt th.gh{text-align:center;border-bottom:1px solid var(--line)}
+.tt td.nb{color:var(--soil)}
+.tt td.lim{font-weight:700;color:var(--soil)}
+.tt td.gap{color:var(--line)}
+.tnote{font-size:13px;color:var(--mut);margin-top:10px;line-height:1.7}.tnote b{color:var(--ink)}.tnote .f{display:inline-block;background:var(--card);border-radius:6px;padding:2px 8px;margin:2px 0;color:var(--ink);font-variant-numeric:tabular-nums}
+.tt .tag{font-size:11px;color:var(--soil);margin-left:4px}
 .src{font-size:12px;color:var(--soil)}
 .note{background:var(--card);border-radius:10px;padding:16px 18px;font-size:14px;color:var(--mut)}
 .note p{margin:0 0 6px}
 </style>
 <section class="band" style="padding-top:0"><div class="wrap">
   <details open><summary>日ごとの計算表</summary>
-    <div class="scroll"><table><thead><tr><th>日付</th><th>経過</th><th>日平均気温</th><th>有効気温</th><th>積算 E</th></tr></thead><tbody id="tb"></tbody></table></div>
+    <div class="scroll"><table class="tt"><thead><tr><th rowspan="2">日付</th><th rowspan="2">播種から</th><th rowspan="2">日平均気温</th><th colspan="2" class="gh" id="thRice">イネ（−11.5℃）</th><th colspan="3" class="gh">ノビエ（−7℃）</th></tr><tr><th>有効気温</th><th>積算 E</th><th>有効気温</th><th>積算</th><th>葉齢</th></tr></thead><tbody id="tb"></tbody></table></div>
+    <div class="tnote" id="tnote"></div>
   </details>
   <div class="note" style="margin-top:20px">
     <p>計算は播種の翌日から積算します。有効気温がマイナスの日は0として扱います。</p>
@@ -318,8 +324,7 @@ function run0(){
     if(dl<=sow){$('sprayTxt').textContent='余裕が取れません';$('sprayNote').textContent=`出芽予想まで${R.rows.length}日しかありません。播種直後の散布を検討するか、余裕の日数を見直してください`}
     else{$('sprayTxt').textContent=mdw(dl)+' までに散布';$('sprayNote').textContent=`出芽予想の${S.margin}日前。気温や天候の変化によって、出芽のタイミングは前後することがあります。薬害のおそれがあるため、必ず圃場で芽の状態を目で確認してから散布してください。表示はあくまで目安です。`}
   }
-  $('tb').innerHTML=R.rows.map(r=>`<tr class="${R.em&&+r.d===+R.em?'hit':(R.dl&&r.d<=R.dl&&r.d>add(R.dl,-4)?'sp':'')}"><td>${mdw(r.d)} <span class="src">${r.src}</span></td><td class="num">${r.i}日</td><td class="num">${r.t.toFixed(1)}℃</td><td class="num">${r.tn.toFixed(1)}</td><td class="num">${r.E.toFixed(1)}</td></tr>`).join('');
-  emCal();runN();d1();d2();save();
+  emCal();runN();renderTable();d1();save();
 }
 function emCal(){
   const btn=$('emApply');btn.hidden=true;
@@ -330,6 +335,32 @@ function emCal(){
   $('emInfo').textContent=`播種 ${mdw(sow)} から出芽 ${mdw(em)} までの積算 E = ${v}（いまの目標 ${S.goal}）。実況の気温で計算するほど正確です。`;
 }
 
+function renderTable(){
+  if(!R){return}
+  const sow=pd(S.sow),nm={};if(N)N.rows.forEach(r=>nm[key(r.d)]=r);
+  let st=sow;if(N&&N.org<st)st=N.org;
+  let en=R.rows.length?R.rows[R.rows.length-1].d:sow;if(N&&N.rows.length){const l=N.rows[N.rows.length-1].d;if(l>en)en=l}
+  const rm={};R.rows.forEach(r=>rm[key(r.d)]=r);
+  const out=[];let limShown=false;
+  for(let d=add(st,1);d<=en;d=add(d,1)){
+    const k=key(d),r=rm[k],n=nm[k],x=temp(d),ds=Math.round((d-sow)/864e5);
+    const isEm=R.em&&+d===+R.em,isSp=R.dl&&d<=R.dl&&d>add(R.dl,-4);
+    let lim=false;if(n&&N.hasC&&!limShown&&n.lf>=S.nLeaf){lim=true;limShown=true}
+    const tags=(isEm?'<span class="tag">イネ出芽</span>':'')+(R.dl&&+d===+R.dl?'<span class="tag">散布締切</span>':'')+(lim?`<span class="tag">ノビエ${S.nLeaf}葉</span>`:'')+(N&&+d===+N.org?'<span class="tag">起点</span>':'');
+    out.push(`<tr class="${isEm?'hit':(isSp?'sp':'')}"><td>${mdw(d)} <span class="src">${x.src}</span>${tags}</td><td class="num">${ds>0?ds+'日':ds===0?'播種日':'—'}</td><td class="num">${x.t.toFixed(1)}℃</td>`+
+      (r?`<td class="num">${r.tn.toFixed(1)}</td><td class="num">${r.E.toFixed(1)}</td>`:`<td class="num gap">—</td><td class="num gap">—</td>`)+
+      (n?`<td class="num nb">${Math.max(0,x.t-7).toFixed(1)}</td><td class="num nb">${n.E.toFixed(1)}</td><td class="num ${lim?'lim':'nb'}">${N.hasC?Math.max(0,n.lf).toFixed(1):'—'}</td>`:`<td class="num gap">—</td><td class="num gap">—</td><td class="num gap">—</td>`)+'</tr>');
+  }
+  $('tb').innerHTML=out.join('');
+  if(N&&N.hasC){const sg=N.b<0?'−':'＋',use=S.nType,cur=t=>!N.fit&&use===t?' <b>← いま使用中</b>':'';
+    $('tnote').innerHTML=`<b>ノビエの葉齢の出し方</b><br>① 起点（${mdw(N.org)}）の翌日から、毎日「日平均気温 − 7℃」を足していきます（マイナスの日は0）。これが表の「積算」です。<br>`+
+      `② 積算を、起点の種類に応じた次の式で葉齢に換算しています（農研機構の推定式、藤本ら 2022。近畿・中国・四国の乾田直播の調査から作成）。<br>`+
+      `除草剤起点（グリホサートで枯らした場合）：<span class="f">葉齢 ＝ 0.0237 × 積算 ＋ 0.5333</span>${cur('herb')}<br>`+
+      `耕起起点（耕起で枯らした場合）：<span class="f">葉齢 ＝ 0.021 × 積算 − 0.4601</span>${cur('till')}<br>`+
+      (N.fit?`いまは、この田んぼで数えたノビエの葉の枚数から求めた式 <span class="f">葉齢 ＝ ${N.a.toFixed(4)} × 積算 ${sg} ${Math.abs(N.b).toFixed(4)}</span> を使っています。<br>`:'')+
+      `例：積算が100なら、${N.fit?N.a.toFixed(4):N.a} × 100 ${sg} ${N.fit?Math.abs(N.b).toFixed(4):Math.abs(N.b)} ＝ ${(N.a*100+N.b).toFixed(1)}葉（いま使っている式で計算）`}
+  else $('tnote').textContent='';$('thRice').textContent=`イネ（−${S.base}℃）`;
+}
 let N=null;
 function runN(){
   const COEF={herb:[0.0237,0.5333],till:[0.021,-0.4601]};let [a,b]=COEF[S.nType]||COEF.herb;
@@ -351,7 +382,7 @@ function runN(){
   for(let i=1;i<=150;i++){const d=add(org,i),x=temp(d);E+=Math.max(0,x.t-7);const lf=hasC?a*E+b:null;rows.push({d,i,E,lf});
     if(hasC&&!hit&&lf>=S.nLeaf)hit=rows[rows.length-1];
     const pastEm=!emD||d>=emD;const need=Math.max(5,S.nLeaf);if(hasC&&lf>=need&&pastEm&&(!hit||i>=hit.i+3))break;if(!hasC&&i>=45&&pastEm)break}
-  N={org,rows,hasC,hit,b};
+  N={org,rows,hasC,hit,a,b,fit,nm};
   // イネの葉齢（出芽日を0葉として、実測から傾きを求める）
   const sowD=pd(S.sow),eR=d=>{let E=0;for(let x=add(sowD,1);x<=d;x=add(x,1))E+=Math.max(0,temp(x).t-S.base);return E};
   let rk=null;const em=R&&R.em;
@@ -397,7 +428,7 @@ function d3(){
 const ro3=new ResizeObserver(d3);ro3.observe(s3);
 
 function axes(w,h,p){return {x0:p.l,x1:w-p.r,y0:h-p.b,y1:p.t}}
-const s1=$('c1'),s2=$('c2');
+const s1=$('c1');
 function d1(){
   const w=s1.clientWidth,h=s1.clientHeight;if(!w||!R)return;
   const p={l:40,r:14,t:14,b:30},a=axes(w,h,p),rows=R.rows,n=rows.length;
@@ -414,25 +445,7 @@ function d1(){
   if(R.em){const q=pts[pts.length-1];g+=`<circle cx="${q[0]}" cy="${q[1]}" r="6" fill="var(--shoot)" stroke="var(--g)" stroke-width="2"/>`}
   s1.innerHTML=g;
 }
-function d2(){
-  const w=s2.clientWidth,h=s2.clientHeight;if(!w)return;
-  const y=pd(S.sow).getFullYear(),p={l:44,r:14,t:14,b:30},a=axes(w,h,p);
-  const st=new Date(y,2,1),en=new Date(y,5,20),pts=[];
-  for(let d=st;d<=en;d=add(d,2)){const r=sim(d,false);if(r.em)pts.push([d,r.em])}
-  if(!pts.length){s2.innerHTML='';return}
-  const day=864e5,x0=+st,x1=+en,ylo=Math.min(...pts.map(q=>+q[1])),yhi=Math.max(...pts.map(q=>+q[1]));
-  const X=t=>a.x0+(a.x1-a.x0)*(t-x0)/(x1-x0),Y=t=>a.y0-(a.y0-a.y1)*(t-ylo)/Math.max(yhi-ylo,day);
-  let g='';
-  const yt=Math.max(1,Math.round((yhi-ylo)/day/5));
-  for(let t=ylo;t<=yhi+1;t+=yt*day){const d=new Date(t);g+=`<line x1="${a.x0}" x2="${a.x1}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${a.x0-6}" y="${Y(t)+4}" text-anchor="end">${md(d)}</text>`}
-  for(let mo=2;mo<=5;mo++){const t=+new Date(y,mo,1);g+=`<text x="${X(t)}" y="${h-8}" text-anchor="${mo===2?'start':'middle'}">${mo+1}月</text>`}
-  g+=`<polyline points="${pts.map(q=>X(+q[0])+','+Y(+q[1])).join(' ')}" fill="none" stroke-width="3" style="stroke:light-dark(#1f4d2b,#a6d65a)"/>`;
-  const sow=pd(S.sow);
-  if(sow>=st&&sow<=en&&R.em&&+R.em>=ylo&&+R.em<=yhi)g+=`<circle cx="${X(+sow)}" cy="${Y(+R.em)}" r="6" fill="var(--shoot)" stroke="var(--g)" stroke-width="2"/><text x="${Math.min(X(+sow)+10,a.x1-60)}" y="${Y(+R.em)-10}" style="fill:var(--ink)">選択中</text>`;
-  s2.innerHTML=g;
-}
 const ro1=new ResizeObserver(d1);ro1.observe(s1);
-const ro2=new ResizeObserver(d2);ro2.observe(s2);
 
 const both=(el,f)=>{el.addEventListener('input',f);el.addEventListener('change',f)};
 const okDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&+v.slice(0,4)>=1990&&+v.slice(0,4)<=2100;
