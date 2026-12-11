@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>出芽タイミング計算</title>
+<meta name="claude:search" content="直播イネの出芽予想日を有効積算気温（日平均気温から基準温度を引いた値の合計）で計算するツール。播種日と地点を選ぶと、出芽予想日とグリホサート散布の目安期間、積算気温のグラフ、播種期と出芽日の関係グラフが表示される。実測気温の貼り付けや基準温度・目標値の変更もできる。グリホサート散布の締め切り日（出芽予想の数日前）と、ノビエ（雑草ヒエ）の葉齢を7℃控除の有効積算温度と農研機構の推定式で推定し、田んぼで数えた葉の枚数で補正できる。Open-Meteoの実況・予報気温を自動取得する（取得できない環境では平年値）。選択性除草剤の散布期限日も出せる。農業用の積算温度計算機。">
+<link rel="icon" type="image/png" href="icon-64.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="出芽タイミング">
+<meta name="theme-color" content="#1f4d2b">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Inter+Tight:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 実直な農作業ツール、圃場で片手で見られる
+   IDEA: 苗代の生育記録帳。種から芽までの「ポイント」がたまる
+   PICTURE: 大きな出芽予想日＋積算気温が50へ向かって伸びる線
+   COLOUR and TYPE: 深い稲緑の地、土の茶、若芽の黄緑。Zen Kaku Gothic New＋Inter Tightの数字
+   LAYOUT: 上に結果バンド、下に入力→グラフ→表の一列 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10140f);--ink:light-dark(#1b2418,#e8eee3);--mut:light-dark(#5d6a57,#9fae97);--line:light-dark(#dde4d6,#2b3527);--card:light-dark(#f4f7f0,#182016);--g:#1f4d2b;--shoot:#a6d65a;--soil:light-dark(#8a5a2b,#c8925a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1040px;margin:0 auto}
+.num{font-family:"Inter Tight","Zen Kaku Gothic New",sans-serif;font-variant-numeric:tabular-nums}
+.fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.scroll{overflow-x:auto}
+h2{font-size:20px;margin:0 0 12px;line-height:1.3}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{background:var(--g);color:#f1f7ea}
+.hero h1{font-size:clamp(22px,4vw,30px);margin:0 0 4px;line-height:1.2}
+.hero .sub{color:#c6dbb8;font-size:14px;margin:0 0 20px}
+.res{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px;align-items:end}
+.big{font-size:clamp(44px,10vw,76px);font-weight:700;line-height:1;letter-spacing:-.01em}
+.big small{font-size:.4em;font-weight:500;margin-left:6px}
+.lab{font-size:14px;color:#c6dbb8;margin-bottom:6px}
+.spray{background:rgba(255,255,255,.08);border-left:4px solid var(--shoot);padding:12px 14px;border-radius:6px}
+.spray b{font-size:22px;white-space:nowrap}
+.spray p{margin:4px 0 0;font-size:13px;color:#c6dbb8}
+.meta{margin-top:16px;font-size:14px;color:#c6dbb8}
+@media(max-width:600px){.res{grid-template-columns:minmax(0,1fr)}}
+</style>
+
+<style>
+.ctl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+label{display:block;font-size:14px;color:var(--mut);font-weight:500}
+input,select,textarea{display:block;width:100%;margin-top:4px;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:44px}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--shoot);outline-offset:1px}
+.offv{font-weight:700;color:var(--ink)}
+input[type=range]{padding:0;border:0;accent-color:var(--g)}
+details{border-top:1px solid var(--line);padding:12px 0}
+summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+.adv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:8px}
+.months{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:8px}
+.months input{padding:8px;text-align:right}
+.hint{font-size:13px;color:var(--mut);margin:6px 0 0}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--g);background:var(--g);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.srch{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;margin-top:14px;max-width:560px}
+.qres{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;font-size:14px;color:var(--mut)}
+.wx{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:14px 0 6px;padding:10px 14px;border-radius:8px;background:var(--card);font-size:14px;color:var(--mut)}
+.wx button{min-height:36px;font-size:14px}
+@media(max-width:700px){.ctl,.adv{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.months{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:420px){.ctl{grid-template-columns:minmax(0,1fr)}}
+</style>
+
+<style>
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:28px}
+.cap{font-size:14px;color:var(--mut);margin:6px 0 0}
+svg text{font-family:"Inter Tight","Zen Kaku Gothic New",sans-serif;font-size:12px;fill:var(--mut)}
+@media(max-width:760px){.charts{grid-template-columns:minmax(0,1fr)}}
+</style>
+
+<style>
+.nob{border-top:6px solid var(--soil)}
+.nres{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin:18px 0}
+.nbox{background:var(--card);border-radius:10px;padding:14px 16px}
+.nbox .lab{color:var(--mut)}
+.nbox b{font-size:clamp(26px,5vw,36px);line-height:1.1;display:block}
+.lvh{font-size:16px;margin:4px 0 8px}
+.lv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.lv>div{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.lv .k{font-size:14px;color:var(--mut)}.lv b{display:block;font-size:22px;line-height:1.2;white-space:nowrap}.lv span{font-size:13px;color:var(--mut)}
+.lv>div.past{opacity:.55}
+.lv .rice small{font-size:12px;white-space:nowrap}
+.lv .rice{display:block;margin-top:6px;padding-top:6px;border-top:1px dashed var(--line);font-size:13px;color:var(--soil)}
+@media(max-width:600px){.nres{grid-template-columns:minmax(0,1fr)}}
+</style>
+
+<header class="band hero" style="padding-bottom:20px"><div class="wrap">
+  <h1>出芽タイミング計算</h1>
+  <p class="sub" style="margin:0">播種日などを入れると、イネの出芽予想日・グリホサート散布の締め切り・ノビエの葉齢がすぐ下に出ます</p>
+</div></header>
+<section class="band"><div class="wrap">
+  <div class="ctl">
+    <label>播種日<input type="date" id="sow"></label>
+    <label>地点<select id="loc"></select></label>
+    <label>気温補正 <span class="offv num" id="offv">±0.0℃</span><input type="range" id="off" min="-3" max="3" step="0.5" value="0"><span class="hint">平年値で計算する日だけに効きます</span></label>
+  </div>
+  <div class="srch"><label>地名で探す<input id="q" placeholder="例：浜松市、大垣市、津市" enterkeyhint="search"></label><button type="button" id="qbtn">検索</button></div>
+  <div id="qres" class="qres"></div>
+  <div class="wx"><span id="wxs">気象データを確認中…</span><button type="button" class="ghost" id="wxr">更新</button></div>
+  <h2 style="margin-top:22px;font-size:17px">ノビエ</h2>
+  <p class="hint" style="margin:0 0 14px">農研機構「ノビエ防除支援システム」の方式です。起点の日から、日平均気温から7℃を引いた値（マイナスは0）をためていきます。</p>
+  <div class="ctl">
+    <label>起点<select id="nType"><option value="herb">除草剤起点（グリホサートで枯らした日）</option><option value="till">耕起起点（耕起で枯らした日）</option></select></label>
+    <label>起点日<input type="date" id="nDate"><span class="hint">空欄なら散布の締め切り日を使います</span></label>
+    <label>防除の限界葉齢<input type="number" id="nLeaf" step="0.5" min="0.5"><span class="hint">使う除草剤のラベルの「ノビエ○葉期まで」</span></label>
+  </div>
+<style>.orow{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:10px;max-width:520px;margin-bottom:8px}</style>
+</div></section>
+<style>
+.resband{background:var(--g);color:#f1f7ea}
+.rgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:28px;align-items:start}
+.rgrid h2{font-size:16px;color:#c6dbb8;margin:0 0 10px;font-weight:500}
+.rgrid .res{grid-template-columns:minmax(0,1fr);gap:16px}
+.resband .nres{margin:0 0 14px}.resband .nbox{background:rgba(255,255,255,.08)}.resband .nbox .lab,.resband .nbox .hint{color:#c6dbb8}.resband .nbox b{color:#f1f7ea}
+.resband .lv>div{border-color:rgba(255,255,255,.25)}.resband .lv .k,.resband .lv span{color:#c6dbb8}.resband .lv b{color:#f1f7ea}.resband .lv .rice{color:#e6f0a8;border-color:rgba(255,255,255,.25)}
+.resband .lvh{color:#c6dbb8;font-weight:500}.resband .hint{color:#c6dbb8}
+@media(max-width:820px){.rgrid{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band resband"><div class="wrap rgrid">
+  <div><h2>イネ</h2>
+  <div class="res">
+    <div><div class="lab">出芽予想日</div><div class="big num" id="emerge">—</div><div class="meta" id="meta"></div></div>
+    <div class="spray"><div class="lab" style="margin:0">グリホサート散布の締め切り</div><b class="num" id="sprayTxt">—</b><p id="sprayNote">気温や天候の変化によって、出芽のタイミングは前後することがあります。薬害のおそれがあるため、必ず圃場で芽の状態を目で確認してから散布してください。表示はあくまで目安です。</p></div>
+  </div>
+  </div>
+  <div><h2>ノビエ</h2>
+  <div class="nres">
+    <div class="nbox"><div class="lab" id="nLab1">限界葉齢に届く日</div><b class="num" id="nOut1">—</b><div class="hint" id="nSub1"></div></div>
+    <div class="nbox"><div class="lab">イネが出芽する日（予想）のノビエの葉齢</div><b class="num" id="nOut2">—</b><div class="hint" id="nSub2"></div></div>
+  </div>
+  <h3 class="lvh">葉齢ごとの到達日</h3>
+  <div class="lv" id="lv"></div>
+  <p class="hint" style="margin:6px 0 16px">選択性除草剤の散布適期の目安に。使える葉齢は製品・使用量で違うので、必ずラベルで確かめてください。</p>
+  <p class="hint" id="rInfoTop" style="margin:-10px 0 16px"></p>
+  <p class="hint" id="fitInfo" style="margin-top:14px"></p>
+  <p class="hint">標準では農研機構の推定式（近畿・中国・四国の田んぼの調査から作成）で計算します。ほかの地域では、ページ下の「任意の入力」でノビエの葉の枚数を入れると、田んぼに合った式に切り替わります。</p>
+  </div>
+</div></section>
+<section class="band"><div class="wrap charts">
+  <div><h2>積算気温のたまり方</h2><div class="fig"><svg id="c1"></svg></div><p class="cap">緑の縦線が散布の締め切り日、帯はその前の数日です。線が目標に届いた日が出芽予想日です。</p></div>
+  <div><h2>ノビエの葉齢の進み方</h2>
+  <div class="fig"><svg id="c3"></svg></div>
+  <p class="cap" id="c3cap">緑の線がノビエの推定最大葉齢、点線が限界葉齢、茶色の縦線がイネの出芽予想日です。</p>
+  </div>
+</div></section>
+
+<style>
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mut);font-weight:500}
+tr.hit td{background:color-mix(in srgb,var(--shoot) 25%,transparent);font-weight:700}
+tr.sp td{background:color-mix(in srgb,var(--shoot) 10%,transparent)}
+.tt th.gh{text-align:center;border-bottom:1px solid var(--line)}
+.tt td.nb{color:var(--soil)}
+.tt td.lim{font-weight:700;color:var(--soil)}
+.tt td.gap{color:var(--line)}
+.tnote{font-size:13px;color:var(--mut);margin-top:10px;line-height:1.7}.tnote b{color:var(--ink)}.tnote .f{display:inline-block;background:var(--card);border-radius:6px;padding:2px 8px;margin:2px 0;color:var(--ink);font-variant-numeric:tabular-nums}
+.tt .tag{font-size:11px;color:var(--soil);margin-left:4px}
+.src{font-size:12px;color:var(--soil)}
+.note{background:var(--card);border-radius:10px;padding:16px 18px;font-size:14px;color:var(--mut)}
+.note p{margin:0 0 6px}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <details open><summary>日ごとの計算表</summary>
+    <div class="scroll"><table class="tt"><thead><tr><th rowspan="2">日付</th><th rowspan="2">播種から</th><th rowspan="2">日平均気温</th><th colspan="2" class="gh" id="thRice">イネ（−11.5℃）</th><th colspan="3" class="gh">ノビエ（−7℃）</th></tr><tr><th>有効気温</th><th>積算 E</th><th>有効気温</th><th>積算</th><th>葉齢</th></tr></thead><tbody id="tb"></tbody></table></div>
+    <div class="tnote" id="tnote"></div>
+  </details>
+  <div class="note" style="margin-top:20px">
+    <p>計算は播種の翌日から積算します。有効気温がマイナスの日は0として扱います。</p>
+    <p>気温は「手入力 → 実況 → 予報（約2週間先まで）→ 平年値」の順に使います。開くたびに最新の気温で計算し直すので、日が近づくほど精度が上がります。平年値で出した日付は目安です。</p>
+    <p>実際の出芽は、種を掘り出して確かめるのがいちばん確実です。</p>
+    <p><b>気温や天候の変化によって、出芽のタイミングは前後することがあります。薬害のおそれがあるため、必ず圃場で芽の状態を目で確認してから散布してください。表示はあくまで目安です。</b></p>
+    <p>グリホサートは農耕地登録のある製品をラベルどおりに使い、ドリフトに注意してください。</p>
+  </div>
+</div></section>
+
+<style>.opt{border-top:6px solid var(--line)}.jma{background:var(--card);border-radius:10px;padding:12px 14px;margin:4px 0 12px}.jrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto;gap:10px;align-items:end;margin-top:6px}.chk{display:flex;align-items:center;gap:8px;margin-top:10px;min-height:44px;color:var(--ink)}.chk input{display:inline-block;width:22px;height:22px;min-height:0;margin:0}@media(max-width:520px){.jrow{grid-template-columns:minmax(0,1fr)}}.opt details{border-top:1px solid var(--line)}</style>
+<section class="band opt"><div class="wrap">
+  <h2>任意の入力（精度を上げたいとき）</h2>
+  <p class="hint" style="margin:0 0 8px">入れなくても計算できます。田んぼで数えた値や実際の気温を入れると、その田んぼに合わせて補正されます。</p>
+  <details id="dObs">
+    <summary>実測気温を入れる</summary>
+    <div class="jma">
+      <div style="font-weight:700">気象庁の観測データから取得</div>
+      <div class="jrow"><label>都道府県<select id="jPref"><option value="">（開くと読み込みます）</option></select></label><label>観測所<select id="jStn"></select></label><button type="button" id="jGo">取得</button></div>
+      <label class="chk"><input type="checkbox" id="jAuto">開くたびに自動で取得する</label>
+      <p class="hint" id="jInfo">播種日（起点日のほうが早ければ起点日）から昨日までの日平均気温を取得して、下の欄に入れます。GitHub Pagesなどに置いたページで使えます。</p>
+      <p class="hint">出典：気象庁ホームページ「過去の気象データ」（直近の値は速報値です）</p>
+    </div>
+    <textarea id="obs" rows="5" placeholder="2027/4/21,15.3&#10;2027/4/22,17.0&#10;または気温だけを1行ずつ（播種翌日から順番）"></textarea>
+    <p class="hint">気象庁「過去の気象データ」のCSVの行をそのまま貼れます（日付と最初の数値を日平均気温として読みます）。入力した日は、自動取得した気温や平年値より優先されます。</p>
+    <p class="hint" id="obsInfo"></p>
+  </details>
+  <details id="dNob">
+    <summary>ノビエの葉を数えて合わせる</summary>
+  <p class="hint" style="margin:2px 0 8px">自分の田んぼに合わせたいときは、起点日のあとに、いちばん大きいノビエの葉の枚数を日を変えて2回以上数えて入れてください。予測がその田んぼに合わせて補正されます。2回の間は5日以上あけると精度が上がります。</p>
+  <div id="obsN"></div>
+  </details>
+  <details id="dRice">
+    <summary>イネの葉を数えて合わせる</summary>
+  <p class="hint" style="margin:2px 0 8px">イネの葉齢を気温から出す式は見つかっていません。出芽後に、田んぼのイネの葉の枚数を数えて入れると、その田んぼでの葉の進み方を計算して上の各日のイネの葉齢を表示します。1回でも計算できますが、2回あると精度が上がります。</p>
+  <div id="obsR"></div>
+  <p class="hint" id="rInfo" style="margin-bottom:16px"></p>
+  </details>
+  <details id="dFrm">
+    <summary>公式の値を変える</summary>
+    <div class="adv">
+      <label>基準温度（℃）<input type="number" id="base" step="0.1"></label>
+      <label>出芽の目標 E<input type="number" id="goal" step="1"></label>
+      <label>散布の余裕（日）<input type="number" id="margin" step="1" min="1" max="14"></label>
+    </div>
+    <p class="hint">初期値は資料（愛知県・長久手町の例）の 11.5℃ / 50。品種・地域・播種深度で変わるので、地元の普及センターの値があればそちらに合わせてください。</p>
+    <div style="margin-top:14px;font-weight:700">実際の出芽日で合わせる</div>
+    <div class="adv"><label>実際に出芽した日<input type="date" id="emObs"></label></div>
+    <p class="hint" id="emInfo">芽が出た日を入れると、その田んぼで出芽までにたまった積算気温を計算します。次の作から目標 E に使えます。</p>
+    <button type="button" class="ghost" id="emApply" hidden>この値を出芽の目標 E にする</button>
+    <div style="margin-top:14px;font-weight:700">月平均気温（℃）<span class="hint" id="locName"></span></div>
+    <div class="months" id="months"></div>
+    <p class="hint">気象データを自動取得できないときに使う平年値です（気象庁平年値1991〜2020年をもとにした概算）。数値を書き換えると「カスタム」地点になり、自動取得は止まります。</p>
+    <div style="margin-top:10px"><button class="ghost" id="reset" type="button">初期値に戻す</button></div>
+  </details>
+</div></section>
+
+<script>
+{
+const MT=[5.6,6.3,9.7,14.6,18.9,22.4,26.2,27.6,24.6,19.1,13.5,8.1],MN=[4.8,5.5,9.2,14.6,19.4,23.0,26.9,28.2,24.5,18.6,12.6,7.2];
+// 地点の選択肢は愛知県内のみ。月平均気温は気温を自動取得できないときの予備で、東三河は豊橋、それ以外は名古屋の概算値を使う
+const PRE={
+  toyohashi:{n:'豊橋',lat:34.769,lon:137.392,m:MT},
+  tahara:{n:'田原',lat:34.668,lon:137.264,m:MT},
+  gamagori:{n:'蒲郡',lat:34.826,lon:137.219,m:MT},
+  shinshiro:{n:'新城',lat:34.899,lon:137.499,m:MT},
+  okazaki:{n:'岡崎',lat:34.955,lon:137.174,m:MN},
+  anjo:{n:'安城',lat:34.959,lon:137.080,m:MN},
+  toyota:{n:'豊田',lat:35.083,lon:137.156,m:MN},
+  nagoya:{n:'名古屋',lat:35.181,lon:136.906,m:MN},
+  ichinomiya:{n:'一宮',lat:35.303,lon:136.803,m:MN}
+};
+const DEF={loc:'toyohashi',sow:'2027-04-20',off:0,base:11.5,goal:50,margin:3,obs:'',custom:null,geo:null,emObs:'',nType:'herb',nDate:'',nLeaf:3,oN:[{d:'',l:''},{d:'',l:''},{d:'',l:''}],rN:[{d:'',l:''},{d:'',l:''}],jma:null};
+let S={...DEF};
+try{const v=JSON.parse(localStorage.getItem('shutsuga-v1')||'null');if(v)S={...DEF,...v}}catch(e){}
+S.oN=JSON.parse(JSON.stringify(S.oN||DEF.oN));S.rN=JSON.parse(JSON.stringify(S.rN||DEF.rN));delete S.coef;
+const $=id=>document.getElementById(id);
+const save=()=>{try{localStorage.setItem('shutsuga-v1',JSON.stringify(S))}catch(e){}};
+const pd=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
+const key=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const W='日月火水木金土';
+const md=d=>(d.getMonth()+1)+'/'+d.getDate();
+const mdw=d=>md(d)+'('+W[d.getDay()]+')';
+const nearPre=()=>{if(PRE[S.loc])return S.loc;const g=S.geo;if(S.loc!=='geo'||!g)return 'toyohashi';let best='toyohashi',bd=1e9;for(const[k,v]of Object.entries(PRE)){const d=(v.lat-g.lat)**2+(v.lon-g.lon)**2;if(d<bd){bd=d;best=k}}return best};
+const months=()=>S.loc==='custom'&&S.custom?S.custom:PRE[nearPre()].m;
+const locLabel=()=>S.loc==='custom'?'カスタム':S.loc==='geo'&&S.geo?S.geo.n:PRE[S.loc].n;
+
+function normal(d){
+  if(WX&&WX.norm){const v=WX.norm[key(d).slice(5)];if(v!=null)return v}
+  const y=d.getFullYear(),m=months();
+  for(let i=-1;i<12;i++){
+    const a=new Date(y,i,15),b=new Date(y,i+1,15);
+    if(d>=a&&d<b){const ta=m[(i+12)%12],tb=m[(i+13)%12];return ta+(tb-ta)*(d-a)/(b-a)}
+  }
+  return m[11];
+}
+let OBS={};
+function parseObs(){
+  OBS={};let n=0;const lines=S.obs.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  let seq=0;const sow=pd(S.sow);
+  for(const l of lines){
+    const dm=l.match(/(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/);
+    if(dm){const rest=l.slice(dm.index+dm[0].length);const t=rest.match(/-?\d+(\.\d+)?/);
+      if(t){OBS[key(new Date(+dm[1],dm[2]-1,+dm[3]))]=parseFloat(t[0]);n++}}
+    else{const t=l.match(/^-?\d+(\.\d+)?$/);if(t){seq++;OBS[key(add(sow,seq))]=parseFloat(t[0]);n++}}
+  }
+  $('obsInfo').textContent=n?n+'日分の実測気温を使っています':'';
+}
+function temp(d){const k=key(d);if(k in OBS)return{t:OBS[k],src:'手入力'};if(WX&&WX.daily[k])return WX.daily[k];return{t:normal(d)+S.off,src:'平年'}}
+function sim(sow,useObs=true){
+  let E=0,rows=[],em=null,sp=null;
+  for(let i=1;i<=240;i++){
+    const d=add(sow,i),x=useObs?temp(d):{t:normal(d)+S.off,src:'平年'};
+    const tn=Math.max(0,x.t-S.base);E+=tn;
+    rows.push({d,i,t:x.t,src:x.src,tn,E});
+    if(!sp&&E>=S.sprayE)sp=d;
+    if(E>=S.goal){em=d;break}
+  }
+  return{rows,em,sp};
+}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function initForm(){
+  initLoc();
+  $('sow').value=S.sow;$('emObs').value=S.emObs;$('off').value=S.off;$('base').value=S.base;$('goal').value=S.goal;$('margin').value=S.margin;$('obs').value=S.obs;
+  drawMonths();
+  $('nType').value=S.nType;$('nDate').value=S.nDate;$('nLeaf').value=S.nLeaf;drawObsN();drawObsR();
+  $('dObs').open=!!S.obs.trim();$('dNob').open=S.oN.some(o=>o.d||o.l!=='');$('dRice').open=S.rN.some(o=>o.d||o.l!=='');$('dFrm').open=!!S.emObs;
+}
+function initLoc(){
+  $('loc').innerHTML=Object.entries(PRE).map(([k,v])=>`<option value="${k}">${v.n}</option>`).join('')+(S.geo?`<option value="geo">${esc(S.geo.n)}（検索）</option>`:'')+'<option value="custom">カスタム（月平均気温を入力）</option>';
+  if((S.loc==='geo'&&!S.geo)||(S.loc!=='geo'&&S.loc!=='custom'&&!PRE[S.loc]))S.loc='toyohashi';$('loc').value=S.loc;
+}
+function drawObsR(){
+  $('obsR').innerHTML=S.rN.map((o,i)=>`<div class="orow"><label>${i+1}回目の日付<input type="date" data-r="${i}" data-k="d" value="${esc(o.d)}"></label><label>イネの葉の枚数<input class="num" type="number" step="0.5" min="0" data-r="${i}" data-k="l" value="${esc(o.l)}" placeholder="例 2.5"></label></div>`).join('');
+}
+function drawObsN(){
+  if(!Array.isArray(S.oN)||S.oN.length<3)S.oN=[0,1,2].map(i=>(S.oN&&S.oN[i])||{d:'',l:''});
+  $('obsN').innerHTML=S.oN.map((o,i)=>`<div class="orow"><label>${i+1}回目の日付<input type="date" data-o="${i}" data-k="d" value="${esc(o.d)}"></label><label>葉の枚数<input class="num" type="number" step="0.5" min="0" data-o="${i}" data-k="l" value="${esc(o.l)}" placeholder="例 1.5"></label></div>`).join('');
+}
+function drawMonths(){
+  const m=months();
+  $('months').innerHTML=m.map((v,i)=>`<label>${i+1}月<input class="num" type="number" step="0.1" data-m="${i}" value="${v}"></label>`).join('');
+  $('locName').textContent='（'+(S.loc==='custom'?'カスタム':PRE[nearPre()].n)+'）';
+}
+
+let R=null;
+function run(){try{run0()}catch(e){$('emerge').textContent='計算エラー';$('meta').textContent=String(e&&e.message||e);console.error(e)}}
+function run0(){
+  parseObs();
+  const sow=pd(S.sow);R=sim(sow);
+  $('offv').textContent=(S.off>0?'+':S.off<0?'−':'±')+Math.abs(S.off).toFixed(1)+'℃';
+  R.dl=null;if(!R.em){$('emerge').textContent='240日以内に届きません';$('meta').textContent='';$('sprayTxt').textContent='—';}
+  else{
+    $('emerge').innerHTML=`${md(R.em)}<small>(${W[R.em.getDay()]})</small>`;
+    $('meta').textContent=`播種 ${mdw(sow)} から ${R.rows.length}日目 ・ ${locLabel()}（${[...new Set(R.rows.map(r=>r.src==='手入力'?'実測':r.src))].join('・')}）${S.off?'（平年補正'+$('offv').textContent+'）':''}`;
+    const dl=add(R.em,-S.margin);R.dl=dl;
+    if(dl<=sow){$('sprayTxt').textContent='余裕が取れません';$('sprayNote').textContent=`出芽予想まで${R.rows.length}日しかありません。播種直後の散布を検討するか、余裕の日数を見直してください`}
+    else{$('sprayTxt').textContent=mdw(dl)+' までに散布';$('sprayNote').textContent=`出芽予想の${S.margin}日前。気温や天候の変化によって、出芽のタイミングは前後することがあります。薬害のおそれがあるため、必ず圃場で芽の状態を目で確認してから散布してください。表示はあくまで目安です。`}
+  }
+  emCal();runN();renderTable();d1();save();
+}
+function emCal(){
+  const btn=$('emApply');btn.hidden=true;
+  if(!S.emObs){$('emInfo').textContent='芽が出た日を入れると、その田んぼで出芽までにたまった積算気温を計算します。次の作から目標 E に使えます。';return}
+  const sow=pd(S.sow),em=pd(S.emObs);if(em<=sow){$('emInfo').textContent='播種日より後の日付を入れてください';return}
+  let E=0;for(let d=add(sow,1);d<=em;d=add(d,1))E+=Math.max(0,temp(d).t-S.base);
+  const v=Math.round(E*10)/10;btn.dataset.v=v;btn.hidden=Math.abs(v-S.goal)<0.05;
+  $('emInfo').textContent=`播種 ${mdw(sow)} から出芽 ${mdw(em)} までの積算 E = ${v}（いまの目標 ${S.goal}）。実況の気温で計算するほど正確です。`;
+}
+
+function renderTable(){
+  if(!R){return}
+  const sow=pd(S.sow),nm={};if(N)N.rows.forEach(r=>nm[key(r.d)]=r);
+  let st=sow;if(N&&N.org<st)st=N.org;
+  let en=R.rows.length?R.rows[R.rows.length-1].d:sow;if(N&&N.rows.length){const l=N.rows[N.rows.length-1].d;if(l>en)en=l}
+  const rm={};R.rows.forEach(r=>rm[key(r.d)]=r);
+  const out=[];let limShown=false;
+  for(let d=add(st,1);d<=en;d=add(d,1)){
+    const k=key(d),r=rm[k],n=nm[k],x=temp(d),ds=Math.round((d-sow)/864e5);
+    const isEm=R.em&&+d===+R.em,isSp=R.dl&&d<=R.dl&&d>add(R.dl,-4);
+    let lim=false;if(n&&N.hasC&&!limShown&&n.lf>=S.nLeaf){lim=true;limShown=true}
+    const tags=(isEm?'<span class="tag">イネ出芽</span>':'')+(R.dl&&+d===+R.dl?'<span class="tag">散布締切</span>':'')+(lim?`<span class="tag">ノビエ${S.nLeaf}葉</span>`:'')+(N&&+d===+N.org?'<span class="tag">起点</span>':'');
+    out.push(`<tr class="${isEm?'hit':(isSp?'sp':'')}"><td>${mdw(d)} <span class="src">${x.src}</span>${tags}</td><td class="num">${ds>0?ds+'日':ds===0?'播種日':'—'}</td><td class="num">${x.t.toFixed(1)}℃</td>`+
+      (r?`<td class="num">${r.tn.toFixed(1)}</td><td class="num">${r.E.toFixed(1)}</td>`:`<td class="num gap">—</td><td class="num gap">—</td>`)+
+      (n?`<td class="num nb">${Math.max(0,x.t-7).toFixed(1)}</td><td class="num nb">${n.E.toFixed(1)}</td><td class="num ${lim?'lim':'nb'}">${N.hasC?Math.max(0,n.lf).toFixed(1):'—'}</td>`:`<td class="num gap">—</td><td class="num gap">—</td><td class="num gap">—</td>`)+'</tr>');
+  }
+  $('tb').innerHTML=out.join('');
+  if(N&&N.hasC){const sg=N.b<0?'−':'＋',use=S.nType,cur=t=>!N.fit&&use===t?' <b>← いま使用中</b>':'';
+    $('tnote').innerHTML=`<b>ノビエの葉齢の出し方</b><br>① 起点（${mdw(N.org)}）の翌日から、毎日「日平均気温 − 7℃」を足していきます（マイナスの日は0）。これが表の「積算」です。<br>`+
+      `② 積算を、起点の種類に応じた次の式で葉齢に換算しています（農研機構の推定式、藤本ら 2022。近畿・中国・四国の乾田直播の調査から作成）。<br>`+
+      `除草剤起点（グリホサートで枯らした場合）：<span class="f">葉齢 ＝ 0.0237 × 積算 ＋ 0.5333</span>${cur('herb')}<br>`+
+      `耕起起点（耕起で枯らした場合）：<span class="f">葉齢 ＝ 0.021 × 積算 − 0.4601</span>${cur('till')}<br>`+
+      (N.fit?`いまは、この田んぼで数えたノビエの葉の枚数から求めた式 <span class="f">葉齢 ＝ ${N.a.toFixed(4)} × 積算 ${sg} ${Math.abs(N.b).toFixed(4)}</span> を使っています。<br>`:'')+
+      `例：積算が100なら、${N.fit?N.a.toFixed(4):N.a} × 100 ${sg} ${N.fit?Math.abs(N.b).toFixed(4):Math.abs(N.b)} ＝ ${(N.a*100+N.b).toFixed(1)}葉（いま使っている式で計算）`}
+  else $('tnote').textContent='';$('thRice').textContent=`イネ（−${S.base}℃）`;
+}
+let N=null;
+function runN(){
+  const COEF={herb:[0.0237,0.5333],till:[0.021,-0.4601]};let [a,b]=COEF[S.nType]||COEF.herb;
+  const nm=S.nType==='herb'?'除草剤起点':'耕起起点';
+  let org=S.nDate?pd(S.nDate):(R&&R.dl&&R.dl>pd(S.sow)?R.dl:(R&&R.em?add(R.em,-1):pd(S.sow)));
+  // 実測からの係数推定（最小二乗）
+  const eAt=d=>{let E=0;for(let x=add(org,1);x<=d;x=add(x,1))E+=Math.max(0,temp(x).t-7);return E};
+  const pts=S.oN.filter(o=>o.d&&isFinite(parseFloat(o.l))&&pd(o.d)>org).map(o=>({E:eAt(pd(o.d)),l:parseFloat(o.l)}));
+  let fit=false;
+  if(pts.length>=2){const n=pts.length,mx=pts.reduce((s,p)=>s+p.E,0)/n,my=pts.reduce((s,p)=>s+p.l,0)/n,sxx=pts.reduce((s,p)=>s+(p.E-mx)**2,0);
+    if(sxx>1){const fa=pts.reduce((s,p)=>s+(p.E-mx)*(p.l-my),0)/sxx;if(fa>0){a=fa;b=my-fa*mx;fit=true}}}
+  const nv=S.oN.filter(o=>o.d&&o.l!=='').length;
+  const std=`計算式：農研機構の推定式（${nm}）`;
+  $('fitInfo').textContent=fit?`計算式：この田んぼの実測${pts.length}回から補正した式`:
+    std+(nv===1?'。あと1回数えると、田んぼに合わせた式に切り替わります':pts.length>=2?'。葉が増えていないか積算気温の差が小さいため、実測での補正はできません。日をあけて数えてください':nv>pts.length?'。実測は起点日より後の日付を入れてください':'');
+  const hasC=isFinite(a)&&isFinite(b)&&a>0;
+  let E=0,rows=[],hit=null;
+  const emD=R&&R.em&&R.em>org?R.em:null;
+  for(let i=1;i<=150;i++){const d=add(org,i),x=temp(d);E+=Math.max(0,x.t-7);const lf=hasC?a*E+b:null;rows.push({d,i,E,lf});
+    if(hasC&&!hit&&lf>=S.nLeaf)hit=rows[rows.length-1];
+    const pastEm=!emD||d>=emD;const need=Math.max(5,S.nLeaf);if(hasC&&lf>=need&&pastEm&&(!hit||i>=hit.i+3))break;if(!hasC&&i>=45&&pastEm)break}
+  N={org,rows,hasC,hit,a,b,fit,nm};
+  // イネの葉齢（出芽日を0葉として、実測から傾きを求める）
+  const sowD=pd(S.sow),eR=d=>{let E=0;for(let x=add(sowD,1);x<=d;x=add(x,1))E+=Math.max(0,temp(x).t-S.base);return E};
+  let rk=null;const em=R&&R.em;
+  if(em){const E0=eR(em);const rp=S.rN.filter(o=>o.d&&isFinite(parseFloat(o.l))&&pd(o.d)>em).map(o=>({x:eR(pd(o.d))-E0,y:parseFloat(o.l)}));
+    const sxx=rp.reduce((t,p)=>t+p.x*p.x,0),sxy=rp.reduce((t,p)=>t+p.x*p.y,0);if(rp.length&&sxx>1&&sxy>0)rk={k:sxy/sxx,E0,n:rp.length}}
+  const rv=S.rN.filter(o=>o.d&&o.l!=='').length;
+  $('rInfoTop').textContent=rk?`イネの葉齢は、この田んぼの実測${rk.n}回から計算しています`:'イネの葉齢を出すには、下の「任意の入力」でイネの葉の枚数を入れてください';
+  $('rInfo').textContent=rk?`イネの葉齢：この田んぼの実測${rk.n}回から計算中`:rv?(em&&S.rN.some(o=>o.d&&pd(o.d)<=em)?'実測はイネの出芽予想日より後の日付を入れてください':'葉が増えていないため計算できません'):'';
+  const riceAt=d=>{if(!em)return'';if(d<em)return'イネ（予想）<br><small>まだ出芽前</small>';const n=Math.round((d-em)/864e5);return rk?`イネ（予想）：約${Math.max(0,rk.k*(eR(d)-rk.E0)).toFixed(1)}葉<br><small>出芽後${n}日目</small>`:`イネ（予想）<br><small>出芽後${n}日目</small>`};
+  const LV=[3,4,5];
+  $('lv').innerHTML=LV.map(k=>{const r=hasC?rows.find(x=>x.lf>=k):null;const before=r&&R&&R.em&&r.d<R.em;
+    return `<div><div class="k">ノビエ ${k}葉</div><b class="num">${r?mdw(r.d):'—'}</b><span>${r?`起点から${r.i}日目<br>播種から${Math.round((r.d-sowD)/864e5)}日目`:'150日以内に届きません'}</span>${r?`<span class="rice">${riceAt(r.d)}</span>`:''}</div>`}).join('');
+  const org2=`起点 ${mdw(org)}${S.nDate?'':'（散布の締め切り日）'}`;
+  if(hasC){$('nLab1').textContent=`ノビエ ${S.nLeaf}葉期に届く日`;
+    $('nOut1').textContent=hit?mdw(hit.d):'90日以内に届きません';
+    $('nSub1').textContent=hit?`${org2} から ${hit.i}日目。この日までに選択性除草剤を散布`:org2;}
+  else{$('nLab1').textContent='7℃控除の有効積算温度';$('nOut1').textContent='係数が未入力';$('nSub1').textContent=org2+'。係数 a・b を入れると葉齢と期限日が出ます';}
+  const er=R&&R.em?rows.find(r=>+r.d===+R.em):null;
+  if(er){$('nOut2').textContent=hasC?`${Math.max(0,er.lf).toFixed(1)}葉`:`${er.E.toFixed(0)}`;$('nSub2').textContent=`イネの出芽予想 ${mdw(R.em)}（起点から${er.i}日目）`+(hasC?(er.lf>=S.nLeaf?'。ノビエはイネが出る前に限界葉齢を超えます':''):'：7℃控除の積算値');}
+  else{$('nOut2').textContent='—';$('nSub2').textContent=R&&R.em&&R.em<=org?'起点日がイネの出芽より後です':'';}
+  $('c3cap').textContent=hasC?'緑の線がノビエの推定最大葉齢、点線が限界葉齢、茶色の縦線がイネの出芽予想日です。':'係数を入れると、縦軸が葉齢に変わります。茶色の縦線はイネの出芽予想日です。';
+  d3();
+}
+const s3=$('c3');
+function d3(){
+  const w=s3.clientWidth,h=s3.clientHeight;if(!w||!N)return;
+  const p={l:40,r:14,t:14,b:30},a=axes(w,h,p),rows=N.rows,n=rows.length,val=r=>N.hasC?Math.max(0,r.lf):r.E;
+  const top=N.hasC?Math.max(S.nLeaf+1,...rows.map(val)):Math.max(10,...rows.map(val));
+  const ymax=N.hasC?Math.ceil(top):Math.ceil(top/50)*50;
+  const X=i=>a.x0+(a.x1-a.x0)*i/Math.max(n,1),Y=v=>a.y0-(a.y0-a.y1)*v/ymax;
+  let g='';const ys=N.hasC?1:Math.max(10,Math.round(ymax/5/10)*10);
+  for(let v=0;v<=ymax;v+=ys)g+=`<line x1="${a.x0}" x2="${a.x1}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${a.x0-6}" y="${Y(v)+4}" text-anchor="end">${v}${N.hasC?'葉':''}</text>`;
+  if(N.hasC)g+=`<line x1="${a.x0}" x2="${a.x1}" y1="${Y(S.nLeaf)}" y2="${Y(S.nLeaf)}" stroke="var(--soil)" stroke-dasharray="5 4" stroke-width="1.5"/><text x="${a.x0+6}" y="${Y(S.nLeaf)-6}" style="fill:var(--soil)">限界 ${S.nLeaf}葉</text>`;
+  const ei=R&&R.em?rows.findIndex(r=>+r.d===+R.em):-1;
+  if(ei>=0)g+=`<line x1="${X(ei+1)}" x2="${X(ei+1)}" y1="${a.y1}" y2="${a.y0}" stroke="var(--soil)" stroke-width="2"/><text x="${Math.min(X(ei+1)+6,a.x1-70)}" y="${a.y1+14}" style="fill:var(--soil)">イネ出芽</text>`;
+  const step=Math.max(1,Math.ceil(n/(w<520?4:8)));
+  for(let i=0;i<=n;i+=step)g+=`<text x="${X(i)}" y="${h-8}" text-anchor="middle">${md(add(N.org,i))}</text>`;
+  const pts=[[X(0),Y(N.hasC?Math.max(0,N.b):0)],...rows.map(r=>[X(r.i),Y(val(r))])];
+  g+=`<polyline points="${pts.map(q=>q.join(',')).join(' ')}" fill="none" stroke-width="3" stroke-linejoin="round" style="stroke:light-dark(#1f4d2b,#a6d65a)"/>`;
+  if(N.hit){const i=N.hit.i;g+=`<circle cx="${X(i)}" cy="${Y(val(N.hit))}" r="6" fill="var(--shoot)" stroke="var(--g)" stroke-width="2"/>`}
+  s3.innerHTML=g;
+}
+const ro3=new ResizeObserver(d3);ro3.observe(s3);
+
+function axes(w,h,p){return {x0:p.l,x1:w-p.r,y0:h-p.b,y1:p.t}}
+const s1=$('c1');
+function d1(){
+  const w=s1.clientWidth,h=s1.clientHeight;if(!w||!R)return;
+  const p={l:40,r:14,t:14,b:30},a=axes(w,h,p),rows=R.rows,n=rows.length;
+  const ymax=Math.max(S.goal*1.15,rows.length?rows[rows.length-1].E:0);
+  const X=i=>a.x0+(a.x1-a.x0)*i/Math.max(n,1),Y=v=>a.y0-(a.y0-a.y1)*v/ymax;
+  let g='';
+  for(let v=0;v<=ymax;v+=10)g+=`<line x1="${a.x0}" x2="${a.x1}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${a.x0-6}" y="${Y(v)+4}" text-anchor="end">${v}</text>`;
+  if(R.dl){const di=Math.round((R.dl-pd(S.sow))/864e5);if(di>0){const s0=Math.max(0,di-3);g+=`<rect x="${X(s0)}" y="${a.y1}" width="${Math.max(2,X(di)-X(s0))}" height="${a.y0-a.y1}" fill="var(--shoot)" opacity=".3"/><line x1="${X(di)}" x2="${X(di)}" y1="${a.y1}" y2="${a.y0}" stroke="var(--g)" stroke-width="2" style="stroke:light-dark(#1f4d2b,#a6d65a)"/>`}}
+  g+=`<line x1="${a.x0}" x2="${a.x1}" y1="${Y(S.goal)}" y2="${Y(S.goal)}" stroke="var(--soil)" stroke-dasharray="5 4" stroke-width="1.5"/><text x="${a.x0+6}" y="${Y(S.goal)-6}" style="fill:var(--soil)">出芽 ${S.goal}</text>`;
+  const step=Math.max(1,Math.ceil(n/(w<520?4:8)));
+  for(let i=0;i<=n;i+=step){const d=add(pd(S.sow),i);g+=`<text x="${X(i)}" y="${h-8}" text-anchor="middle">${md(d)}</text>`}
+  const pts=[[X(0),Y(0)],...rows.map(r=>[X(r.i),Y(r.E)])];
+  g+=`<polyline points="${pts.map(q=>q.join(',')).join(' ')}" fill="none" stroke="var(--g)" stroke-width="3" stroke-linejoin="round" style="stroke:light-dark(#1f4d2b,#a6d65a)"/>`;
+  if(R.em){const q=pts[pts.length-1];g+=`<circle cx="${q[0]}" cy="${q[1]}" r="6" fill="var(--shoot)" stroke="var(--g)" stroke-width="2"/>`}
+  s1.innerHTML=g;
+}
+const ro1=new ResizeObserver(d1);ro1.observe(s1);
+
+const both=(el,f)=>{el.addEventListener('input',f);el.addEventListener('change',f)};
+const okDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&+v.slice(0,4)>=1990&&+v.slice(0,4)<=2100;
+both($('sow'),e=>{const v=e.target.value;if(v!==S.sow&&okDate(v)){S.sow=v;run()}});
+both($('loc'),e=>{if(e.target.value===S.loc)return;S.loc=e.target.value;if(S.loc==='custom'&&!S.custom)S.custom=[...PRE.toyohashi.m];drawMonths();loadWX()});
+both($('off'),e=>{S.off=parseFloat(e.target.value);run()});
+for(const k of['base','goal','margin'])both($(k),e=>{const v=parseFloat(e.target.value);if(isFinite(v)&&(k==='base'||v>0)){S[k]=k==='margin'?Math.round(v):v;run()}});
+both($('obs'),e=>{S.obs=e.target.value;run()});
+both($('months'),e=>{const i=e.target.dataset.m;if(i==null)return;const v=parseFloat(e.target.value);if(!isFinite(v))return;
+  if(S.loc!=='custom'){S.custom=[...months()];S.loc='custom';$('loc').value='custom';$('locName').textContent='（カスタム）';WX=null;wxStatus('カスタム地点：入力した月平均気温で計算中')}
+  S.custom[i]=v;run()});
+$('reset').addEventListener('click',()=>{const keep={sow:S.sow,geo:S.geo,emObs:S.emObs,oN:S.oN,rN:S.rN,nType:S.nType,nDate:S.nDate,nLeaf:S.nLeaf};S={...DEF,...keep};initForm();loadWX()});
+both($('nType'),e=>{S.nType=e.target.value;run()});
+both($('nDate'),e=>{const v=e.target.value||'';if(v===S.nDate||(v&&!okDate(v)))return;S.nDate=v;run()});
+both($('nLeaf'),e=>{const v=parseFloat(e.target.value);if(isFinite(v)&&v>0){S.nLeaf=v;run()}});
+const onR=e=>{const i=e.target.dataset.r,k=e.target.dataset.k;if(i==null)return;if(k==='d'&&e.target.value&&!okDate(e.target.value))return;S.rN[i][k]=e.target.value;run()};
+both($('obsR'),onR);
+both($('obsN'),e=>{const i=e.target.dataset.o,k=e.target.dataset.k;if(i==null)return;if(k==='d'&&e.target.value&&!okDate(e.target.value))return;S.oN[i][k]=e.target.value;run()});
+
+let WX=null;
+const C=()=>S.loc==='custom'?null:(PRE[S.loc]||(S.loc==='geo'&&S.geo)||null);
+async function getJSON(u){const r=await fetch(u);if(!r.ok)throw new Error(r.status);return r.json()}
+function wxStatus(msg){
+  if(msg){$('wxs').textContent=msg;return}
+  if(!WX){$('wxs').textContent='内蔵の平年値で計算中';return}
+  const h=Math.round((Date.now()-WX.at)/36e5);
+  $('wxs').textContent=`気象データ（${locLabel()}）：実況 〜${WX.lastObs?md(pd(WX.lastObs)):'—'}・予報 〜${md(pd(WX.last))}・それ以降は過去10年の平均（${h?h+'時間前':'さっき'}取得）`;
+}
+async function loadWX(force){
+  const c=C();
+  if(!c){WX=null;wxStatus('カスタム地点：入力した月平均気温で計算中');run();return}
+  const ck='shutsuga-wx-'+c.lat.toFixed(2)+','+c.lon.toFixed(2);
+  if(!force){try{const v=JSON.parse(localStorage.getItem(ck)||'null');if(v&&Date.now()-v.at<3*36e5){WX=v;wxStatus();run();return}}catch(e){}}
+  wxStatus('気象データを取得中…');
+  try{
+    const ll=`latitude=${c.lat}&longitude=${c.lon}&timezone=Asia%2FTokyo&daily=temperature_2m_mean`,y=new Date().getFullYear();
+    const [f,a]=await Promise.all([
+      getJSON(`https://api.open-meteo.com/v1/forecast?${ll}&past_days=92&forecast_days=16`),
+      getJSON(`https://archive-api.open-meteo.com/v1/archive?${ll}&start_date=${y-10}-01-01&end_date=${y-1}-12-31`)]);
+    const daily={},today=key(new Date());
+    f.daily.time.forEach((t,i)=>{const v=f.daily.temperature_2m_mean[i];if(v!=null)daily[t]={t:v,src:t<today?'実況':'予報'}});
+    const sum={},cnt={};
+    a.daily.time.forEach((t,i)=>{const v=a.daily.temperature_2m_mean[i];if(v==null)return;const k=t.slice(5);sum[k]=(sum[k]||0)+v;cnt[k]=(cnt[k]||0)+1});
+    const ks=[];for(let i=0;i<366;i++)ks.push(key(new Date(2024,0,1+i)).slice(5));
+    const raw=ks.map(k=>cnt[k]?sum[k]/cnt[k]:null),norm={};
+    ks.forEach((k,i)=>{let s=0,n=0;for(let j=-3;j<=3;j++){const v=raw[(i+j+366)%366];if(v!=null){s+=v;n++}}norm[k]=n?s/n:null});
+    const tk=Object.keys(daily).sort();
+    WX={at:Date.now(),daily,norm,last:tk[tk.length-1],lastObs:tk.filter(k=>daily[k].src==='実況').pop()};
+    try{localStorage.setItem(ck,JSON.stringify(WX))}catch(e){}
+    wxStatus();
+  }catch(e){WX=null;wxStatus('この画面からは気象データを自動取得できません。内蔵の平年値で計算中です（GitHub Pagesなどに置くと自動取得されます）')}
+  run();
+}
+async function search(){
+  const q=$('q').value.trim();if(!q)return;$('qres').textContent='検索中…';
+  try{
+    const base=q.replace(/(都|道|府|県)/,'$1 ').split(/\s+/).pop();
+    const stem=base.replace(/(市|町|村)$/,'')||base;
+    const names=[...new Set([q,base,stem,stem+'市',stem+'町',stem+'村'])];
+    const rs=await Promise.all(names.map(n=>getJSON('https://geocoding-api.open-meteo.com/v1/search?count=10&language=ja&format=json&name='+encodeURIComponent(n)).catch(()=>({}))));
+    const seen=new Set(),L=[];
+    rs.forEach(r=>(r.results||[]).forEach(x=>{if(x.country_code!=='JP'||seen.has(x.id))return;seen.add(x.id);L.push(x)}));
+    L.sort((a,b)=>(b.population||0)-(a.population||0));L.splice(10);
+    if(!L.length){$('qres').textContent='見つかりませんでした。「小山市」「真岡市」のように市町村名で試してください';return}
+    $('qres').innerHTML=L.map((x,i)=>`<button type="button" class="ghost" data-i="${i}">${esc(x.name)}（${esc(x.admin1||'')}）</button>`).join('');
+    $('qres').onclick=e=>{const b=e.target.closest('button');if(!b)return;const x=L[b.dataset.i];
+      S.geo={n:x.name,lat:x.latitude,lon:x.longitude,a1:x.admin1||''};S.loc='geo';$('qres').textContent='';initLoc();drawMonths();loadWX()};
+  }catch(e){$('qres').textContent='この画面からは地名検索が使えません（GitHub Pagesなどに置くと使えます）。近い地点を選んでください'}
+}
+$('qbtn').addEventListener('click',search);
+$('q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();search()}});
+$('wxr').addEventListener('click',()=>loadWX(true));
+both($('emObs'),e=>{const v=e.target.value||'';if(v===S.emObs||(v&&!okDate(v)))return;S.emObs=v;run()});
+$('emApply').addEventListener('click',e=>{const v=parseFloat(e.currentTarget.dataset.v);if(isFinite(v)&&v>0){S.goal=v;$('goal').value=v;run()}});
+
+const JMA='https://www.data.jma.go.jp/stats/etrn/';
+const PREC=Object.fromEntries(Object.keys(PRE).map(k=>[k,'51']));
+let PREFS=null;
+async function getText(u){const r=await fetch(u);if(!r.ok)throw new Error(r.status);return r.text()}
+async function jmaPrefs(){
+  if(PREFS)return;
+  const t=await getText(JMA+'select/prefecture00.php?prec_no=&block_no=&year=&month=&day=&view=');
+  const d=new DOMParser().parseFromString(t,'text/html'),seen=new Set();
+  PREFS=[...d.querySelectorAll('area')].map(a=>({n:a.getAttribute('alt')||'',p:((a.getAttribute('href')||'').match(/prec_no=(\d+)/)||[])[1]})).filter(x=>x.p&&x.p!=='99'&&!seen.has(x.p)&&seen.add(x.p));
+  const want=(S.jma&&S.jma.prec)||PREC[S.loc]||(S.loc==='geo'&&S.geo&&S.geo.a1?((PREFS.find(x=>x.n===S.geo.a1)||{}).p):'')||'51';
+  $('jPref').innerHTML=PREFS.map(x=>`<option value="${esc(x.p)}">${esc(x.n)}</option>`).join('');$('jPref').value=want;
+  await jmaStations(want);
+}
+async function jmaStations(prec){
+  $('jStn').innerHTML='<option>読み込み中…</option>';
+  const t=await getText(JMA+'select/prefecture.php?prec_no='+prec+'&block_no=&year=&month=&day=&view=');
+  const seen=new Set(),L=[];
+  for(const m of t.matchAll(/viewPoint\('([as])','(\d+)','([^']+)','[^']*','([\d.]+)','([\d.]+)','([\d.]+)','([\d.]+)','[^']*','\d','\d','(\d)','[^']*','[^']*','[^']*','(\d+)'/g)){
+    if(m[8]!=='1'||m[9]!=='9999'||seen.has(m[2]))continue;seen.add(m[2]);
+    L.push({as:m[1],bk:m[2],n:m[3],lat:+m[4]+m[5]/60,lon:+m[6]+m[7]/60});
+  }
+  const c=C();if(c)L.sort((a,b)=>((a.lat-c.lat)**2+(a.lon-c.lon)**2)-((b.lat-c.lat)**2+(b.lon-c.lon)**2));
+  $('jStn').innerHTML=L.map(x=>`<option value="${esc(x.as+'|'+x.bk+'|'+x.n)}">${esc(x.n)}${x.as==='s'?'（気象台など）':''}</option>`).join('');
+  if(S.jma&&S.jma.prec===prec){const v=S.jma.as+'|'+S.jma.bk+'|'+S.jma.n;if(L.some(x=>x.as+'|'+x.bk+'|'+x.n===v))$('jStn').value=v}
+}
+async function jmaFetch(quiet){
+  const v=$('jStn').value||(S.jma?S.jma.as+'|'+S.jma.bk+'|'+S.jma.n:'');if(!v||!v.includes('|'))return;
+  const [as,bk,n]=v.split('|'),prec=$('jPref').value||(S.jma&&S.jma.prec);
+  S.jma={prec,as,bk,n,auto:$('jAuto').checked};save();
+  const sow=pd(S.sow);let st=sow;if(S.nDate&&pd(S.nDate)<st)st=pd(S.nDate);st=add(st,1);
+  const t0=new Date(),end=new Date(t0.getFullYear(),t0.getMonth(),t0.getDate()-1);
+  if(st>end){$('jInfo').textContent=`播種日（起点日）がまだ先なので、取得する観測データはありません。日が過ぎると取得できます。`;return}
+  $('jInfo').textContent='気象庁から取得中…';
+  try{
+    const got={};let y=st.getFullYear(),mo=st.getMonth();
+    while(new Date(y,mo,1)<=end){
+      const t=await getText(`${JMA}view/daily_${as}1.php?prec_no=${prec}&block_no=${bk}&year=${y}&month=${mo+1}&day=&view=`);
+      const d=new DOMParser().parseFromString(t,'text/html');
+      for(const r of d.querySelectorAll('#tablefix1 tr')){const c=r.cells;if(!c.length)continue;const day=parseInt(c[0].textContent,10);if(!(day>=1&&day<=31))continue;
+        const cell=c[as==='a'?4:6];if(!cell||cell.textContent.includes(']'))continue;const val=parseFloat(cell.textContent.replace(/[^\d.\-]/g,''));if(!isFinite(val))continue;
+        const dt=new Date(y,mo,day);if(dt>=st&&dt<=end)got[key(dt)]=val}
+      mo++;if(mo>11){mo=0;y++}
+    }
+    const ks=Object.keys(got);
+    if(!ks.length){$('jInfo').textContent=`${n}：この期間のデータが見つかりませんでした`;return}
+    const all={...OBS,...got};
+    S.obs=Object.keys(all).sort().map(k=>{const[a,b,c2]=k.split('-');return `${a}/${+b}/${+c2},${all[k]}`}).join('\n');
+    $('obs').value=S.obs;run();
+    const f=ks.sort();$('jInfo').textContent=`気象庁 ${n}：${md(pd(f[0]))}〜${md(pd(f[f.length-1]))} の${ks.length}日分を取得しました（${new Date().getHours()}時${String(new Date().getMinutes()).padStart(2,'0')}分）`;
+  }catch(e){$('jInfo').textContent=quiet?'気象庁のデータを自動取得できませんでした（この画面からは使えないことがあります）':'気象庁のデータを取得できませんでした。この画面からは使えないことがあります（GitHub Pagesなどに置いたページで使えます）'}
+}
+$('dObs').addEventListener('toggle',()=>{if($('dObs').open)jmaPrefs().catch(()=>{$('jPref').innerHTML='<option value="">読み込めません</option>';$('jInfo').textContent='この画面からは気象庁のデータを読み込めません（GitHub Pagesなどに置いたページで使えます）'})});
+$('jPref').addEventListener('change',e=>{jmaStations(e.target.value).catch(()=>{})});
+$('jGo').addEventListener('click',()=>jmaFetch(false));
+$('jAuto').addEventListener('change',e=>{if(S.jma){S.jma.auto=e.target.checked;save()}else if(e.target.checked){jmaPrefs().then(()=>jmaFetch(true)).catch(()=>{})}});
+
+initForm();run();loadWX();
+$('jAuto').checked=!!(S.jma&&S.jma.auto);
+if(S.jma&&S.jma.auto){jmaPrefs().then(()=>jmaFetch(true)).catch(()=>{})}
+}
+</script>
+</body>
+</html>
