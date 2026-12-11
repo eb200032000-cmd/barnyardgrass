@@ -79,7 +79,7 @@ button.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
     <label>地点<select id="loc"></select></label>
     <label>気温補正 <span class="offv num" id="offv">±0.0℃</span><input type="range" id="off" min="-3" max="3" step="0.5" value="0"><span class="hint">平年値で計算する日だけに効きます</span></label>
   </div>
-  <div class="srch"><label>地名で探す<input id="q" placeholder="例：小山、真岡、つくば" enterkeyhint="search"></label><button type="button" id="qbtn">検索</button></div>
+  <div class="srch"><label>地名で探す<input id="q" placeholder="例：豊橋市、小山市、真岡市" enterkeyhint="search"></label><button type="button" id="qbtn">検索</button></div>
   <div id="qres" class="qres"></div>
   <div class="wx"><span id="wxs">気象データを確認中…</span><button type="button" class="ghost" id="wxr">更新</button></div>
 
@@ -253,7 +253,8 @@ function drawMonths(){
 }
 
 let R=null;
-function run(){
+function run(){try{run0()}catch(e){$('emerge').textContent='計算エラー';$('meta').textContent=String(e&&e.message||e);console.error(e)}}
+function run0(){
   parseObs();
   const sow=pd(S.sow);R=sim(sow);
   $('offv').textContent=(S.off>0?'+':S.off<0?'−':'±')+Math.abs(S.off).toFixed(1)+'℃';
@@ -294,7 +295,7 @@ function runN(){
   const hasC=isFinite(a)&&isFinite(b)&&a>0;
   let E=0,rows=[],hit=null;
   for(let i=1;i<=90;i++){const d=add(org,i),x=temp(d);E+=Math.max(0,x.t-7);const lf=hasC?a*E+b:null;rows.push({d,i,E,lf});
-    if(hasC&&!hit&&lf>=S.nLeaf)hit=rows.at(-1);
+    if(hasC&&!hit&&lf>=S.nLeaf)hit=rows[rows.length-1];
     if(hit&&i>=hit.i+5)break;if(!hasC&&i>=45)break}
   N={org,rows,hasC,hit,b};
   const org2=`起点 ${mdw(org)}${S.nDate?'':'（散布目安の最終日）'}`;
@@ -334,7 +335,7 @@ const s1=$('c1'),s2=$('c2');
 function d1(){
   const w=s1.clientWidth,h=s1.clientHeight;if(!w||!R)return;
   const p={l:40,r:14,t:14,b:30},a=axes(w,h,p),rows=R.rows,n=rows.length;
-  const ymax=Math.max(S.goal*1.15,rows.at(-1)?.E||0);
+  const ymax=Math.max(S.goal*1.15,rows.length?rows[rows.length-1].E:0);
   const X=i=>a.x0+(a.x1-a.x0)*i/Math.max(n,1),Y=v=>a.y0-(a.y0-a.y1)*v/ymax;
   let g='';
   for(let v=0;v<=ymax;v+=10)g+=`<line x1="${a.x0}" x2="${a.x1}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${a.x0-6}" y="${Y(v)+4}" text-anchor="end">${v}</text>`;
@@ -345,7 +346,7 @@ function d1(){
   for(let i=0;i<=n;i+=step){const d=add(pd(S.sow),i);g+=`<text x="${X(i)}" y="${h-8}" text-anchor="middle">${md(d)}</text>`}
   const pts=[[X(0),Y(0)],...rows.map(r=>[X(r.i),Y(r.E)])];
   g+=`<polyline points="${pts.map(q=>q.join(',')).join(' ')}" fill="none" stroke="var(--g)" stroke-width="3" stroke-linejoin="round" style="stroke:light-dark(#1f4d2b,#a6d65a)"/>`;
-  if(R.em){const q=pts.at(-1);g+=`<circle cx="${q[0]}" cy="${q[1]}" r="6" fill="var(--shoot)" stroke="var(--g)" stroke-width="2"/>`}
+  if(R.em){const q=pts[pts.length-1];g+=`<circle cx="${q[0]}" cy="${q[1]}" r="6" fill="var(--shoot)" stroke="var(--g)" stroke-width="2"/>`}
   s1.innerHTML=g;
 }
 function d2(){
@@ -411,7 +412,7 @@ async function loadWX(force){
     const raw=ks.map(k=>cnt[k]?sum[k]/cnt[k]:null),norm={};
     ks.forEach((k,i)=>{let s=0,n=0;for(let j=-3;j<=3;j++){const v=raw[(i+j+366)%366];if(v!=null){s+=v;n++}}norm[k]=n?s/n:null});
     const tk=Object.keys(daily).sort();
-    WX={at:Date.now(),daily,norm,last:tk.at(-1),lastObs:tk.filter(k=>daily[k].src==='実況').at(-1)};
+    WX={at:Date.now(),daily,norm,last:tk[tk.length-1],lastObs:tk.filter(k=>daily[k].src==='実況').pop()};
     try{localStorage.setItem(ck,JSON.stringify(WX))}catch(e){}
     wxStatus();
   }catch(e){WX=null;wxStatus('この画面からは気象データを自動取得できません。内蔵の平年値で計算中です（GitHub Pagesなどに置くと自動取得されます）')}
@@ -420,9 +421,13 @@ async function loadWX(force){
 async function search(){
   const q=$('q').value.trim();if(!q)return;$('qres').textContent='検索中…';
   try{
-    const r=await getJSON('https://geocoding-api.open-meteo.com/v1/search?count=8&language=ja&format=json&name='+encodeURIComponent(q));
-    const L=(r.results||[]).filter(x=>x.country_code==='JP');
-    if(!L.length){$('qres').textContent='見つかりませんでした。「小山」のように市町村名だけで試してください';return}
+    const base=q.replace(/(都|道|府|県)/,'$1 ').split(/\s+/).pop();
+    const names=[...new Set([q,base,base+'市',base+'町',base+'村'])];
+    const rs=await Promise.all(names.map(n=>getJSON('https://geocoding-api.open-meteo.com/v1/search?count=10&language=ja&format=json&name='+encodeURIComponent(n)).catch(()=>({}))));
+    const seen=new Set(),L=[];
+    rs.forEach(r=>(r.results||[]).forEach(x=>{if(x.country_code!=='JP'||seen.has(x.id))return;seen.add(x.id);L.push(x)}));
+    L.sort((a,b)=>(b.population||0)-(a.population||0));L.splice(10);
+    if(!L.length){$('qres').textContent='見つかりませんでした。「小山市」「真岡市」のように市町村名で試してください';return}
     $('qres').innerHTML=L.map((x,i)=>`<button type="button" class="ghost" data-i="${i}">${esc(x.name)}（${esc(x.admin1||'')}）</button>`).join('');
     $('qres').onclick=e=>{const b=e.target.closest('button');if(!b)return;const x=L[b.dataset.i];
       S.geo={n:x.name,lat:x.latitude,lon:x.longitude};S.loc='geo';$('qres').textContent='';initLoc();drawMonths();loadWX()};
